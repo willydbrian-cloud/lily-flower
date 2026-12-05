@@ -1,0 +1,376 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Particle Lily Garden</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#020203}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.hint{
+position:fixed;bottom:15px;left:50%;
+transform:translateX(-50%);color:#aaa;
+font:11px system-ui;letter-spacing:.1em;
+pointer-events:none
+}
+</style>
+</head>
+<body>
+<div class="hint">DRAG TO ROTATE · SCROLL TO ZOOM · SPACE TO PAUSE</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x020203);
+
+const camera=new THREE.PerspectiveCamera(38,innerWidth/innerHeight,.1,100);
+camera.position.set(0,0,11.7);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff,1.2));
+
+const l=new THREE.PointLight(0xffc1d2,2.8,18);
+l.position.set(-3,4,7);
+scene.add(l);
+
+const r=new THREE.PointLight(0xff315f,1.6,14);
+r.position.set(4,0,3);
+scene.add(r);
+
+const flower=new THREE.Group();
+scene.add(flower);
+
+let seed=83471;
+function rnd(){
+ seed=(seed*1664525+1013904223)>>>0;
+ return seed/4294967296;
+}
+
+const pick=(a,b)=>a+rnd()*(b-a);
+
+function cloud(pos,col,size){
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+ g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+ g.setAttribute('size',new THREE.Float32BufferAttribute(size,1));
+
+ const p=new THREE.Points(
+  g,
+  new THREE.PointsMaterial({
+   size:.035,
+   vertexColors:true,
+   transparent:true,
+   opacity:.98,
+   depthWrite:false
+  })
+ );
+ flower.add(p);
+}
+
+const pink=['#e52b60','#ff477c','#f78aa6','#ffd0d9'];
+
+function petal(c,a,L,W,S,idx){
+ let p=[],co=[],sz=[];
+
+ for(let i=0;i<2800;i++){
+  let u=Math.pow(rnd(),.82);
+  let v=pick(-1,1);
+  let w=W*Math.pow(Math.sin(Math.PI*u),.72)*(.42+.7*u);
+
+  let x=v*w,y=L*u;
+  let z=.13*Math.sin(Math.PI*u)+.13*v*v*Math.sin(Math.PI*u)-.09*u*u+.035*Math.sin(u*13+idx)*v;
+
+  let ca=Math.cos(a),sa=Math.sin(a);
+
+  p.push(
+   c.x+(x*ca-y*sa)*S,
+   c.y+(x*sa+y*ca)*S,
+   c.z+z*S
+  );
+
+  let color=new THREE.Color(pink[Math.floor(rnd()*pink.length)]);
+  color.lerp(new THREE.Color('#fff0f2'),Math.max(0,(Math.abs(v)-.73)/.27)*.82);
+
+  if(u<.48&&rnd()<.22)
+   color.lerp(new THREE.Color('#8f092d'),.72);
+
+  co.push(color.r,color.g,color.b);
+  sz.push(pick(.012,.034)*S);
+ }
+
+ cloud(p,co,sz);
+
+ // White fuzzy edges
+ p=[];co=[];sz=[];
+
+ for(let i=0;i<560;i++){
+  let u=pick(.07,.99);
+  let side=rnd()<.5?-1:1;
+  let w=W*Math.pow(Math.sin(Math.PI*u),.72)*(.42+.7*u);
+
+  let x=side*w*pick(.94,1.24),y=L*u,z=.16;
+  let ca=Math.cos(a),sa=Math.sin(a);
+
+  p.push(
+   c.x+(x*ca-y*sa)*S,
+   c.y+(x*sa+y*ca)*S,
+   c.z+z*S
+  );
+
+  let color=new THREE.Color('#fff0f3').lerp(new THREE.Color('#f78aa6'),rnd()*.4);
+  co.push(color.r,color.g,color.b);
+  sz.push(pick(.012,.028)*S);
+ }
+
+ cloud(p,co,sz);
+
+ // Dark freckles
+ p=[];co=[];sz=[];
+
+ for(let i=0;i<100;i++){
+  let u=pick(.13,.52);
+  let v=pick(-.82,.82);
+  let w=W*Math.pow(Math.sin(Math.PI*u),.72)*(.42+.7*u);
+  let x=v*w,y=L*u;
+  let ca=Math.cos(a),sa=Math.sin(a);
+
+  p.push(
+   c.x+(x*ca-y*sa)*S,
+   c.y+(x*sa+y*ca)*S,
+   c.z+.18*S
+  );
+
+  let color=new THREE.Color(rnd()<.5?'#4a0922':'#8d1238');
+  co.push(color.r,color.g,color.b);
+  sz.push(pick(.018,.04)*S);
+ }
+
+ cloud(p,co,sz);
+}
+
+function tube(points,rad,color){
+ let curve=new THREE.CatmullRomCurve3(
+  points.map(p=>new THREE.Vector3(...p))
+ );
+
+ flower.add(new THREE.Mesh(
+  new THREE.TubeGeometry(curve,48,rad,7,false),
+  new THREE.MeshStandardMaterial({color,roughness:.8})
+ ));
+}
+
+function bloom(x,y,z,S,tilt=0){
+ let c=new THREE.Vector3(x,y,z);
+
+ for(let i=0;i<6;i++)
+  petal(c,i*Math.PI/3+tilt,pick(1.1,1.38),pick(.31,.39),S,i);
+
+ // Yellow stamens
+ for(let i=0;i<6;i++){
+  let a=tilt+i*Math.PI/3+pick(-.15,.15);
+
+  let start=new THREE.Vector3(x,y,z+.12*S);
+  let end=new THREE.Vector3(
+   x+Math.cos(a)*pick(.58,.78)*S,
+   y+Math.sin(a)*pick(.48,.68)*S,
+   z+.28*S
+  );
+
+  let mid=start.clone().lerp(end,.55);
+  mid.z+=.13*S;
+
+  let curve=new THREE.QuadraticBezierCurve3(start,mid,end);
+
+  flower.add(new THREE.Line(
+   new THREE.BufferGeometry().setFromPoints(curve.getPoints(20)),
+   new THREE.LineBasicMaterial({color:0xf3b52b})
+  ));
+
+  let anther=new THREE.Mesh(
+   new THREE.SphereGeometry(.075*S,10,8),
+   new THREE.MeshBasicMaterial({
+    color:rnd()<.5?0xffbd36:0xe88c18
+   })
+  );
+
+  anther.position.copy(end);
+  anther.scale.set(1.5,.55,.65);
+  flower.add(anther);
+ }
+}
+
+function leaf(x,y,z,a,L){
+ tube([
+  [x,y,z],
+  [x+Math.cos(a)*L*.35,y+Math.sin(a)*L*.35+.18,z+.03],
+  [x+Math.cos(a)*L*.72,y+Math.sin(a)*L*.72+.12,z+.02],
+  [x+Math.cos(a)*L,y+Math.sin(a)*L,z]
+ ],.012,0x71863b);
+
+ let p=[],co=[],sz=[];
+
+ for(let i=0;i<750;i++){
+  let u=rnd(),v=pick(-1,1);
+  let w=.12*Math.sin(Math.PI*u);
+
+  p.push(
+   x+Math.cos(a)*L*u-Math.sin(a)*v*w,
+   y+Math.sin(a)*L*u+Math.cos(a)*v*w+.12*Math.sin(Math.PI*u),
+   z+.025+pick(-.018,.018)
+  );
+
+  let c=new THREE.Color(rnd()<.5?'#526d2e':'#9aaa45');
+  co.push(c.r,c.g,c.b);
+  sz.push(pick(.018,.035));
+ }
+
+ cloud(p,co,sz);
+}
+
+function bud(x,y,z,S){
+ let p=[],co=[],sz=[];
+
+ for(let i=0;i<3000;i++){
+  let u=rnd(),a=rnd()*Math.PI*2;
+  let rr=.19*Math.sin(Math.PI*u)*S*(1+.08*Math.cos(3*a));
+
+  p.push(
+   x+Math.cos(a)*rr,
+   y+(u-.5)*.85*S,
+   z+Math.sin(a)*rr
+  );
+
+  let c=new THREE.Color(
+   u>.65?'#d5c832':(rnd()<.5?'#647c2c':'#9aaa35')
+  );
+
+  co.push(c.r,c.g,c.b);
+  sz.push(pick(.012,.027)*S);
+ }
+
+ cloud(p,co,sz);
+
+ const tip=new THREE.Mesh(
+  new THREE.ConeGeometry(.12*S,.38*S,12),
+  new THREE.MeshStandardMaterial({color:0x9aa52c})
+ );
+
+ tip.position.set(x,y+.55*S,z);
+ flower.add(tip);
+}
+
+// Flower stems
+tube([[-.35,-3,0],[-.4,-2,0],[-.7,.5,.1],[-1,1.45,.15]],.035,0x385e2c);
+tube([[.3,-3,-.15],[.2,-2,-.1],[.6,-.8,.1],[1,.25,.3]],.035,0x385e2c);
+tube([[-.1,-3,-.3],[-.3,-2.4,-.2],[-.8,-2,-.1],[-1.25,-1.55,.35]],.03,0x385e2c);
+
+// Flowers
+bloom(-1,1.45,.15,1,-.22);
+bloom(1,.25,.3,1.08,.18);
+bloom(-1.25,-1.55,.35,.86,-.32);
+
+// Leaves
+leaf(-.35,-2.4,0,-.55,1.65);
+leaf(.2,-1.9,-.1,.45,1.55);
+leaf(.05,-.75,-.15,2.4,1.25);
+leaf(.2,.1,-.2,-.85,1.2);
+
+// Buds
+bud(.95,2.15,-.15,.95);
+bud(1.8,-1.25,-.1,.7);
+
+// Thin drifting strands
+for(let i=0;i<110;i++){
+ let x=pick(-2.2,2.2);
+ let y=pick(-2.4,2.4);
+ let z=pick(-.3,.1);
+
+ let curve=new THREE.QuadraticBezierCurve3(
+  new THREE.Vector3(x,y,z),
+  new THREE.Vector3(x+pick(-.4,.4),y+pick(.2,.8),z+.02),
+  new THREE.Vector3(x+pick(-.15,.15),y+pick(.6,1.2),z)
+ );
+
+ flower.add(new THREE.Line(
+  new THREE.BufferGeometry().setFromPoints(curve.getPoints(8)),
+  new THREE.LineBasicMaterial({
+   color:0xc5c2bd,
+   transparent:true,
+   opacity:.22
+  })
+ ));
+}
+
+// Controls
+let drag=false,lastX=0,lastY=0,ry=0,rx=0,zoom=11.7,paused=false;
+
+renderer.domElement.addEventListener('pointerdown',e=>{
+ drag=true;
+ lastX=e.clientX;
+ lastY=e.clientY;
+ renderer.domElement.setPointerCapture(e.pointerId);
+});
+
+renderer.domElement.addEventListener('pointermove',e=>{
+ if(!drag)return;
+
+ ry+=(e.clientX-lastX)*.008;
+ rx=THREE.MathUtils.clamp(
+  rx+(e.clientY-lastY)*.006,-.8,.8
+ );
+
+ lastX=e.clientX;
+ lastY=e.clientY;
+});
+
+renderer.domElement.addEventListener('pointerup',()=>drag=false);
+renderer.domElement.addEventListener('pointercancel',()=>drag=false);
+
+renderer.domElement.addEventListener('wheel',e=>{
+ zoom=THREE.MathUtils.clamp(zoom+e.deltaY*.004,8,16);
+});
+
+addEventListener('keydown',e=>{
+ if(e.code==='Space'){
+  paused=!paused;
+  e.preventDefault();
+ }
+});
+
+const clock=new THREE.Clock();
+
+function animate(){
+ requestAnimationFrame(animate);
+
+ let t=clock.getElapsedTime();
+
+ if(!paused){
+  flower.rotation.y+=(ry+Math.sin(t*.22)*.08-flower.rotation.y)*.035;
+  flower.rotation.x+=(-rx+Math.sin(t*.19)*.025-flower.rotation.x)*.035;
+  flower.position.x=Math.sin(t*.45)*.025;
+ }
+
+ camera.position.z+=(zoom-camera.position.z)*.08;
+
+ renderer.render(scene,camera);
+}
+
+animate();
+
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+ renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+});
+</script>
+</body>
+</html>
